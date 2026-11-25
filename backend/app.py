@@ -6,15 +6,19 @@ from flask import Flask, request, jsonify
 from flask_cors import CORS
 from pdf_processor import PDFProcessor
 from qa_engine import QAEngine
+
 app = Flask(__name__)
 CORS(app)
+
 
 @app.route("/health")
 def health():
     return jsonify({"status": "ok"})
 
+
 pdf_processor = PDFProcessor()
 qa_engine = QAEngine()
+
 
 @app.route("/upload_pdf", methods=["POST"])
 def upload_pdf():
@@ -26,25 +30,35 @@ def upload_pdf():
 
     try:
         chunks = pdf_processor.process_pdf(file)
-        qa_engine.build_index(chunks)
-        return jsonify({"message": "PDF processed successfully", "chunks": len(chunks)})
+        document_id = qa_engine.build_index(file.filename, chunks)
+        return jsonify({
+            "message": "PDF processed successfully",
+            "chunks": len(chunks),
+            "document_id": document_id
+        })
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
 
 @app.route("/ask_question", methods=["POST"])
 def ask_question_route():
     data = request.json
     question = data.get("question")
+    document_id = data.get("document_id")
+
     if not question:
         return jsonify({"error": "No question provided"}), 400
+    if not document_id:
+        return jsonify({"error": "No document_id provided. Upload a PDF first."}), 400
 
     try:
-        answer = qa_engine.ask(question)
+        answer = qa_engine.ask(document_id, question)
         return jsonify({"answer": answer})
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     except Exception as e:
         return jsonify({"error": str(e)}), 500
+
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))

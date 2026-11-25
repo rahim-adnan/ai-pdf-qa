@@ -11,3 +11,7 @@ __pycache__/
 
 # Node
 frontend/node_modules/
+
+# Build output and caches
+frontend/build/
+**/__pycache__/

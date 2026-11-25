@@ -4,7 +4,9 @@ pypdf
 langchain
 langchain-groq
 langchain-community
-langchain-huggingface
 langchain-text-splitters
-faiss-cpu
 python-dotenv
+psycopg[binary]
+pgvector
+numpy
+fastembed

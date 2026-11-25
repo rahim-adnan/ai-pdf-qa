@@ -1,69 +1,96 @@
-# AI PDF Q&A — RAG Application
+# AI PDF Q&A: RAG Application
 
-A full-stack AI application that lets you upload any PDF and ask questions about it in natural language. Built with Flask, React, LangChain, FAISS, and Groq (LLaMA 3).
+A full-stack AI application that lets you upload any PDF and ask questions about it in natural language. Built with Flask, React, LangChain, PostgreSQL with pgvector, FastEmbed, and Groq.
 
-![Python](https://img.shields.io/badge/Python-3.11-blue)
-![React](https://img.shields.io/badge/React-18-61DAFB)
-![LangChain](https://img.shields.io/badge/LangChain-0.3-green)
-![License](https://img.shields.io/badge/License-MIT-yellow)
+Live demo: [ai-pdf-qa.vercel.app](https://ai-pdf-qa.vercel.app)
 
 ---
 
 ## What it does
 
 1. Upload a PDF document
-2. The app splits it into chunks and stores them in a vector database (FAISS)
-3. Ask any question about the document in plain English
-4. The app finds the most relevant chunks and sends them to an LLM (LLaMA 3 via Groq)
-5. Get an accurate, context-aware answer instantly
+2. The app splits it into chunks, turns each chunk into an embedding, and stores both in PostgreSQL (pgvector)
+3. Each PDF gets its own document id, so documents never mix
+4. Ask any question about the document in plain English
+5. The database finds the most relevant chunks for that document and sends them to an LLM via Groq
+6. Get a context-aware answer, and the question and answer are saved to chat history
+
+Because everything is stored in a database, uploaded documents survive server restarts.
 
 ---
 
-## How it works — RAG (Retrieval Augmented Generation)
-
-This project implements the **RAG** pattern, one of the most widely used techniques in production AI systems today.
+## How it works: RAG (Retrieval Augmented Generation)
 
 ```
-PDF → Split into chunks → Convert to embeddings → Store in FAISS vector DB
-                                                          ↓
-User question → Convert to embedding → Find similar chunks → Send to LLM → Answer
+Upload:   PDF → Split into chunks → Embed each chunk → Save to PostgreSQL (pgvector)
+
+Question: Question → Embed → Find closest chunks for this document → LLM → Answer → Save to chat history
 ```
 
-- **Embeddings** — text is converted to numbers that represent meaning (using `all-MiniLM-L6-v2`)
-- **FAISS** — a vector database that finds the most semantically similar chunks to your question
-- **Groq + LLaMA 3** — a free, fast LLM that generates the final answer using the retrieved context
+- **Embeddings**: text is converted to 384 numbers that represent meaning, using `all-MiniLM-L6-v2` running locally through FastEmbed
+- **pgvector**: a PostgreSQL extension that stores the embeddings and finds the most similar chunks with cosine distance (`<=>`)
+- **Groq + GPT-OSS 20B**: a fast LLM that writes the final answer using only the retrieved context
 
 ---
 
-## Tech Stack
+## Database design
+
+Three tables, linked by foreign keys:
+
+| Table | Stores | Key columns |
+|---|---|---|
+| `documents` | one row per uploaded PDF | `id` (primary key), `filename`, `uploaded_at` |
+| `chunks` | text pieces with their embeddings | `document_id` (foreign key), `chunk_index`, `content`, `embedding vector(384)` |
+| `chat_history` | questions and answers | `document_id` (foreign key), `question`, `answer`, `asked_at` |
+
+- `ON DELETE CASCADE` removes a document's chunks and chat history automatically when the document is deleted
+- Row Level Security is enabled on all tables, so the public Supabase API is locked and only the backend can access the data
+- All queries use parameterized values (`%s`) to prevent SQL injection
+
+Similarity search, the part that replaced FAISS:
+
+```sql
+SELECT content
+FROM chunks
+WHERE document_id = %s
+ORDER BY embedding <=> %s
+LIMIT 4;
+```
+
+---
+
+## Tech stack
 
 | Layer | Technology |
 |---|---|
 | Frontend | React 18, Axios |
 | Backend | Python, Flask, Flask-CORS |
-| AI / LLM | Groq API (LLaMA 3.1 8B) |
-| Embeddings | HuggingFace `all-MiniLM-L6-v2` |
-| Vector DB | FAISS (Facebook AI Similarity Search) |
+| Database | PostgreSQL on Supabase, pgvector |
+| Database driver | psycopg 3 |
+| LLM | Groq API (openai/gpt-oss-20b) |
+| Embeddings | `all-MiniLM-L6-v2` via FastEmbed (runs locally, no API key) |
 | PDF parsing | pypdf |
 | LLM framework | LangChain, LangChain-Groq |
+| Hosting | Vercel (frontend), Render (backend) |
 
 ---
 
-## Project Structure
+## Project structure
 
 ```
 ai_pdf_qa/
 ├── backend/
-│   ├── app.py              # Flask API — two routes: upload_pdf, ask_question
+│   ├── app.py              # Flask API: health, upload_pdf, ask_question
 │   ├── pdf_processor.py    # Reads PDF and splits into chunks
-│   └── qa_engine.py        # FAISS index + LLM chain
+│   ├── qa_engine.py        # Embeddings, retrieval and LLM chain
+│   └── db.py               # PostgreSQL and pgvector queries
 ├── frontend/
 │   ├── src/
 │   │   ├── App.js          # React UI
 │   │   └── index.js        # Entry point
 │   └── public/
 │       └── index.html
-├── .env                    # API keys (not committed to Git)
+├── .env                    # API keys and database URL (not committed to Git)
 ├── .gitignore
 ├── requirements.txt
 └── README.md
@@ -71,22 +98,53 @@ ai_pdf_qa/
 
 ---
 
-## Getting Started
+## Getting started
 
 ### Prerequisites
 
 - Python 3.11+
 - Node.js 18+
 - A free [Groq API key](https://console.groq.com)
+- A free [Supabase](https://supabase.com) project
 
-### 1 — Clone the repository
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/rahim-adnan/ai-pdf-qa.git
 cd ai-pdf-qa
 ```
 
-### 2 — Set up the backend
+### 2. Set up the database
+
+In your Supabase project, open the SQL Editor and run:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE TABLE documents (
+  id SERIAL PRIMARY KEY,
+  filename TEXT NOT NULL,
+  uploaded_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE chunks (
+  id SERIAL PRIMARY KEY,
+  document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  chunk_index INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  embedding vector(384)
+);
+
+CREATE TABLE chat_history (
+  id SERIAL PRIMARY KEY,
+  document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  question TEXT NOT NULL,
+  answer TEXT NOT NULL,
+  asked_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+### 3. Set up the backend
 
 ```bash
 python -m venv .venv
@@ -96,25 +154,26 @@ source .venv/bin/activate     # Mac/Linux
 pip install -r requirements.txt
 ```
 
-### 3 — Set up environment variables
+### 4. Set up environment variables
 
 Create a `.env` file in the project root:
 
 ```
 GROQ_API_KEY=your_groq_api_key_here
+DATABASE_URL=postgresql://postgres.your_project_id:your_password@your_pooler_host:5432/postgres
 ```
 
-Get your free key at [console.groq.com](https://console.groq.com).
+Get the `DATABASE_URL` from Supabase: **Connect → Direct → Session pooler**. If your password contains special characters such as `@` or `#`, URL-encode them (for example `@` becomes `%40`).
 
-### 4 — Run the backend
+### 5. Run the backend
 
 ```bash
 python backend/app.py
 ```
 
-You should see `Running on http://127.0.0.1:5000`.
+You should see `Running on http://127.0.0.1:5000`. The embedding model (about 90 MB) downloads on first use.
 
-### 5 — Run the frontend
+### 6. Run the frontend
 
 Open a second terminal:
 
@@ -124,23 +183,24 @@ npm install
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [http://localhost:3000](http://localhost:3000) in your browser. For local testing, set `API_BASE` in `frontend/src/App.js` to `http://127.0.0.1:5000`.
 
 ---
 
-## API Endpoints
+## API endpoints
 
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/upload_pdf` | Upload a PDF file, builds the FAISS index |
-| POST | `/ask_question` | Ask a question, returns an LLM-generated answer |
+| GET | `/health` | Checks that the backend is running |
+| POST | `/upload_pdf` | Uploads a PDF, saves its chunks and embeddings, returns a `document_id` |
+| POST | `/ask_question` | Takes a `question` and `document_id`, returns an answer and saves it to chat history |
 
-### Example request — ask a question
+### Example request: ask a question
 
 ```bash
 curl -X POST http://127.0.0.1:5000/ask_question \
   -H "Content-Type: application/json" \
-  -d '{"question": "What is the main topic of this document?"}'
+  -d '{"question": "What is the main topic of this document?", "document_id": 1}'
 ```
 
 ---
@@ -152,26 +212,40 @@ flask
 flask-cors
 pypdf
 langchain
-langchain-core
 langchain-groq
 langchain-community
-langchain-huggingface
 langchain-text-splitters
-faiss-cpu
-sentence-transformers
 python-dotenv
+psycopg[binary]
+pgvector
+numpy
+fastembed
 ```
 
 ---
 
-## Key Concepts Demonstrated
+## Why PostgreSQL with pgvector instead of FAISS
 
-- **RAG (Retrieval Augmented Generation)** — the core AI pattern used in production systems
-- **Vector embeddings** — converting text to numerical representations of meaning
-- **Semantic search** — finding relevant content by meaning, not just keywords
-- **LLM integration** — connecting to a large language model via API
-- **REST API design** — clean Flask endpoints with proper error handling
-- **React frontend** — stateful UI with loading states and error handling
+The first version stored embeddings in FAISS, in memory. That had three problems:
+
+- Every server restart wiped all uploaded documents
+- All users shared one index, so documents could mix
+- Text and embeddings were stored separately from any other app data
+
+Moving to PostgreSQL with pgvector solved all three. Documents persist, each search is limited to one `document_id`, and chunks, embeddings and chat history live together in one relational database.
+
+---
+
+## Key concepts demonstrated
+
+- **RAG (Retrieval Augmented Generation)**: the core AI pattern used in production systems
+- **Vector embeddings**: converting text to numerical representations of meaning
+- **Semantic search in SQL**: cosine similarity with pgvector inside PostgreSQL
+- **Relational database design**: primary keys, foreign keys, and cascading deletes
+- **Secure database access**: parameterized queries, Row Level Security, secrets kept in environment variables
+- **LLM integration**: connecting to a large language model via API
+- **REST API design**: Flask endpoints with error handling
+- **React frontend**: stateful UI with loading states and error handling
 
 ---
 

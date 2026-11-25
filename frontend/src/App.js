@@ -90,6 +90,7 @@ function App() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [documentId, setDocumentId] = useState(null);
 
   if (!ready) return <WakeupScreen onReady={() => setReady(true)} />;
 
@@ -106,6 +107,7 @@ function App() {
     try {
       const res = await axios.post(`${API_BASE}/upload_pdf`, formData);
       setMessage(`${res.data.message} (${res.data.chunks} chunks)`);
+      setDocumentId(res.data.document_id);
     } catch (err) {
       setError(err.response?.data?.error || "Error uploading PDF.");
     } finally {
@@ -115,13 +117,16 @@ function App() {
 
   const askQuestion = async () => {
     if (!question.trim()) return setError("Please type a question.");
-    if (!message) return setError("Please upload a PDF first.");
+    if (!documentId) return setError("Please upload a PDF first.");
     setLoading(true);
     setError("");
     setAnswer("");
 
     try {
-      const res = await axios.post(`${API_BASE}/ask_question`, { question });
+      const res = await axios.post(`${API_BASE}/ask_question`, {
+        question,
+        document_id: documentId,
+      });
       setAnswer(res.data.answer);
     } catch (err) {
       setError(err.response?.data?.error || "Error asking question.");
@@ -144,7 +149,13 @@ function App() {
           <input
             type="file"
             accept=".pdf"
-            onChange={(e) => { setFile(e.target.files[0]); setMessage(""); setAnswer(""); setError(""); }}
+            onChange={(e) => {
+              setFile(e.target.files[0]);
+              setMessage("");
+              setAnswer("");
+              setError("");
+              setDocumentId(null);
+            }}
           />
           <button onClick={uploadPDF} disabled={loading} style={btnStyle("#2563eb")}>
             {loading ? "Uploading..." : "Upload PDF"}
