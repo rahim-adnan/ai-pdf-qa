@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
 
-const API_BASE = "https://ai-pdf-qa-backend.onrender.com";
+const API_BASE = process.env.REACT_APP_API_URL || "https://ai-pdf-qa-backend.onrender.com";
 
 // ── Wakeup Screen ────────────────────────────────────────────
 function WakeupScreen({ onReady }) {
@@ -87,6 +87,7 @@ function App() {
   const [file, setFile] = useState(null);
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
+  const [sources, setSources] = useState([]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -121,6 +122,7 @@ function App() {
     setLoading(true);
     setError("");
     setAnswer("");
+    setSources([]);
 
     try {
       const res = await axios.post(`${API_BASE}/ask_question`, {
@@ -128,6 +130,7 @@ function App() {
         document_id: documentId,
       });
       setAnswer(res.data.answer);
+      setSources(res.data.sources || []);
     } catch (err) {
       setError(err.response?.data?.error || "Error asking question.");
     } finally {
@@ -153,6 +156,7 @@ function App() {
               setFile(e.target.files[0]);
               setMessage("");
               setAnswer("");
+              setSources([]);
               setError("");
               setDocumentId(null);
             }}
@@ -191,6 +195,20 @@ function App() {
         <div style={{ background: "#f0f9ff", border: "1px solid #bae6fd", borderRadius: "8px", padding: "16px" }}>
           <strong>Answer:</strong>
           <p style={{ marginTop: "8px", lineHeight: "1.6" }}>{answer}</p>
+
+          {sources.length > 0 && (
+            <div style={{ marginTop: "16px", borderTop: "1px solid #bae6fd", paddingTop: "12px" }}>
+              <strong>Sources:</strong>
+              {sources.map((source, index) => (
+                <div key={index} style={{ marginTop: "10px", fontSize: "13px", color: "#475569" }}>
+                  <span style={{ fontWeight: 600, color: "#1e293b" }}>
+                    Page {source.page ?? "unknown"}
+                  </span>
+                  <p style={{ margin: "4px 0 0", lineHeight: "1.5" }}>{source.snippet}...</p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

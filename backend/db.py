@@ -30,8 +30,8 @@ def save_chunks(document_id, chunks, embeddings):
         with conn.cursor() as cur:
             for index, (chunk, embedding) in enumerate(zip(chunks, embeddings)):
                 cur.execute(
-                    "INSERT INTO chunks (document_id, chunk_index, content, embedding) VALUES (%s, %s, %s, %s);",
-                    (document_id, index, chunk, np.array(embedding))
+                    "INSERT INTO chunks (document_id, chunk_index, content, page, embedding) VALUES (%s, %s, %s, %s, %s);",
+                    (document_id, index, chunk["text"], chunk["page"], np.array(embedding))
                 )
 
 
@@ -40,7 +40,7 @@ def find_similar_chunks(document_id, question_embedding, limit=4):
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT content
+                SELECT content, page
                 FROM chunks
                 WHERE document_id = %s
                 ORDER BY embedding <=> %s
@@ -49,12 +49,13 @@ def find_similar_chunks(document_id, question_embedding, limit=4):
                 (document_id, np.array(question_embedding), limit)
             )
             rows = cur.fetchall()
-    return [row[0] for row in rows]
+    return [{"text": row[0], "page": row[1]} for row in rows]
+
 
 def ping_database():
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute("select count(*) from documents;")
+            cur.execute("SELECT COUNT(*) FROM documents;")
             return cur.fetchone()[0]
 
 
@@ -86,7 +87,10 @@ if __name__ == "__main__":
     doc_id = save_document("full_test.pdf")
     print("Saved document:", doc_id)
 
-    fake_chunks = ["First piece of text.", "Second piece of text."]
+    fake_chunks = [
+        {"text": "First piece of text.", "page": 1},
+        {"text": "Second piece of text.", "page": 2},
+    ]
     fake_embeddings = [[0.1] * 384, [0.9] * 384]
     save_chunks(doc_id, fake_chunks, fake_embeddings)
     print("Saved 2 chunks")

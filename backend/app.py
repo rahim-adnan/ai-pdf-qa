@@ -17,15 +17,13 @@ def health():
     return jsonify({"status": "ok"})
 
 
-
 @app.route("/ping-db")
 def ping_db():
     try:
         count = ping_database()
-        return jsonify({"status": "ok","documents":count})
+        return jsonify({"status": "ok", "documents": count})
     except Exception as e:
-        return jsonify({"status": "error", "error": str(e)}),500
-
+        return jsonify({"status": "error", "error": str(e)}), 500
 
 
 pdf_processor = PDFProcessor()
@@ -64,8 +62,8 @@ def ask_question_route():
         return jsonify({"error": "No document_id provided. Upload a PDF first."}), 400
 
     try:
-        answer = qa_engine.ask(document_id, question)
-        return jsonify({"answer": answer})
+        answer, sources = qa_engine.ask(document_id, question)
+        return jsonify({"answer": answer, "sources": sources})
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     except Exception as e:

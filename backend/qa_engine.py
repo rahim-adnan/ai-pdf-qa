@@ -27,7 +27,8 @@ Question: {question}
         self.chain = prompt | self.llm | StrOutputParser()
 
     def build_index(self, filename, chunks):
-        embeddings = self.embeddings.embed_documents(chunks)
+        texts = [chunk["text"] for chunk in chunks]
+        embeddings = self.embeddings.embed_documents(texts)
         document_id = db.save_document(filename)
         db.save_chunks(document_id, chunks, embeddings)
         return document_id
@@ -37,7 +38,8 @@ Question: {question}
         pieces = db.find_similar_chunks(document_id, question_embedding)
         if not pieces:
             raise ValueError("Document not found. Upload a PDF first.")
-        context = "\n\n".join(pieces)
+        context = "\n\n".join(piece["text"] for piece in pieces)
         answer = self.chain.invoke({"context": context, "question": question})
         db.save_chat(document_id, question, answer)
-        return answer
+        sources = [{"page": piece["page"], "snippet": piece["text"][:200]} for piece in pieces]
+        return answer, sources
