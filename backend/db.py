@@ -51,6 +51,12 @@ def find_similar_chunks(document_id, question_embedding, limit=4):
             rows = cur.fetchall()
     return [row[0] for row in rows]
 
+def ping_database():
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("select count(*) from documents;")
+            return cur.fetchone()[0]
+
 
 def save_chat(document_id, question, answer):
     with get_connection() as conn:

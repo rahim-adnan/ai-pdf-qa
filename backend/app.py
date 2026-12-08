@@ -6,6 +6,7 @@ from flask import Flask, request, jsonify
 from flask_cors import CORS
 from pdf_processor import PDFProcessor
 from qa_engine import QAEngine
+from db import ping_database
 
 app = Flask(__name__)
 CORS(app)
@@ -14,6 +15,17 @@ CORS(app)
 @app.route("/health")
 def health():
     return jsonify({"status": "ok"})
+
+
+
+@app.route("/ping-db")
+def ping_db():
+    try:
+        count = ping_database()
+        return jsonify({"status": "ok","documents":count})
+    except Exception as e:
+        return jsonify({"status": "error", "error": str(e)}),500
+
 
 
 pdf_processor = PDFProcessor()
